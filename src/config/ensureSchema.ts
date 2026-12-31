@@ -1,11 +1,15 @@
 import { pool } from './database';
+import { FIXED_DRUG_IMAGES } from '../../db/fixedDrugImages';
 
 let schemaEnsured = false;
 let ensurePromise: Promise<void> | null = null;
 
+const IMAGE_MIGRATION_NAME = 'fixed_drug_images_v1';
+
 /**
- * Idempotently ensures additive columns/tables exist on MySQL without
- * breaking existing deployments that haven't run a manual migration yet.
+ * Idempotently ensures additive columns/tables exist on MySQL and applies
+ * one-time verified drug image URL fixes (tracked in schema_migrations so
+ * subsequent staff edits are never overwritten).
  */
 export async function ensureSchemaUpgrades(): Promise<void> {
   if (schemaEnsured) return;
@@ -31,7 +35,7 @@ export async function ensureSchemaUpgrades(): Promise<void> {
         }
       }
 
-      // 2. Ensure `bundles` and `bundle_items` tables exist
+      // 2. Ensure `bundles`, `bundle_items`, and `schema_migrations` tables exist
       await pool.query(`
         CREATE TABLE IF NOT EXISTS \`bundles\` (
           \`id\` serial AUTO_INCREMENT NOT NULL,
@@ -57,10 +61,49 @@ export async function ensureSchemaUpgrades(): Promise<void> {
         )
       `);
 
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS \`schema_migrations\` (
+          \`name\` varchar(128) NOT NULL,
+          \`applied_at\` timestamp DEFAULT (now()),
+          PRIMARY KEY (\`name\`)
+        )
+      `);
+
+      // 3. One-time verified drug image URL update (never overwrites later edits)
+      if (FIXED_DRUG_IMAGES.length > 0) {
+        const [rows]: any = await pool.query(
+          `SELECT \`name\` FROM \`schema_migrations\` WHERE \`name\` = ? LIMIT 1`,
+          [IMAGE_MIGRATION_NAME]
+        );
+        if (!rows || rows.length === 0) {
+          const CHUNK_SIZE = 100;
+          for (let i = 0; i < FIXED_DRUG_IMAGES.length; i += CHUNK_SIZE) {
+            const chunk = FIXED_DRUG_IMAGES.slice(i, i + CHUNK_SIZE);
+            const cases = chunk.map(() => 'WHEN ? THEN ?').join(' ');
+            const placeholders = chunk.map(() => '?').join(', ');
+            const params: any[] = [];
+            for (const item of chunk) {
+              params.push(item.id, item.imageUrl);
+            }
+            for (const item of chunk) {
+              params.push(item.id);
+            }
+            await pool.query(
+              `UPDATE \`drugs\` SET \`image_url\` = CASE \`id\` ${cases} END, \`updated_at\` = NOW() WHERE \`id\` IN (${placeholders})`,
+              params
+            );
+          }
+          await pool.query(
+            `INSERT IGNORE INTO \`schema_migrations\` (\`name\`) VALUES (?)`,
+            [IMAGE_MIGRATION_NAME]
+          );
+          console.log(`Applied one-time migration ${IMAGE_MIGRATION_NAME} (${FIXED_DRUG_IMAGES.length} drugs updated).`);
+        }
+      }
+
       schemaEnsured = true;
     } catch (err) {
       console.error('Schema upgrade check warning:', err);
-      // Do not block app startup if permissions restrict DDL
     } finally {
       ensurePromise = null;
     }

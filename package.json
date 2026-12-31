@@ -10,6 +10,7 @@
     "studio": "npx drizzle-kit studio",
     "seed:user": "ts-node seedUser.ts",
     "seed:drugs": "ts-node seedDrugs.ts",
+    "seed:images": "ts-node seedFixedImages.ts",
     "dev": "nodemon src/index.ts",
     "start": "ts-node src/index.ts",
     "vercel-build": "echo hello"
