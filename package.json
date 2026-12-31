@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "jest --detectOpenHandles --forceExit",
-    "test:watch": "jest --watch",
+    "test": "node --test -r ts-node/register tests/*.test.ts",
+    "test:watch": "node --test --watch -r ts-node/register tests/*.test.ts",
     "db:gen": "npx drizzle-kit generate",
     "db:mig": "npx drizzle-kit migrate",
     "studio": "npx drizzle-kit studio",

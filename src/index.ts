@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import morgan from 'morgan';
 
 import { testDatabaseConnection } from './config/database';
+import { ensureSchemaUpgrades } from './config/ensureSchema';
 import apiRoutes from './routes';
 import bannerRoutes from './routes/banner.routes'; 
 // Import the new verification function
@@ -22,9 +23,15 @@ app.use(helmet());
 // CORS configuration
 app.use(cors({
   origin: process.env.CORS_ORIGIN || '*', 
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key'], 
 }));
+
+// Ensure additive schema upgrades on first request (serverless safe)
+app.use(async (req, res, next) => {
+  await ensureSchemaUpgrades();
+  next();
+});
 
 // Body parser
 app.use(express.json({ limit: '50mb' })); 
